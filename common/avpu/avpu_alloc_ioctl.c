@@ -33,6 +33,7 @@ int add_buffer_to_list(struct avpu_codec_chan *chan, struct avpu_dma_buffer *buf
 	if (!buf_mmap)
 		return -1;
 	buf_mmap->buf = buf;
+	atomic_set(&buf_mmap->map_count, 0);
 	spin_lock(&chan->lock);
 	list_add_tail(&buf_mmap->list, &chan->mem);
 	buf_mmap->buf_id = chan->num_bufs++;
@@ -57,8 +58,10 @@ int avpu_ioctl_get_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
 	}
 
 	info.fd = add_buffer_to_list(chan, buf);
-	if (info.fd == -1)
+	if (info.fd == -1) {
+		avpu_free_dma(dev, buf);
 		return -ENOMEM;
+	}
 	/* offset for mmap needs to be a multiple of page size */
 	info.fd = info.fd << PAGE_SHIFT;
 
@@ -71,6 +74,46 @@ int avpu_ioctl_get_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
 		return -EFAULT;
 
 	return 0;
+}
+
+/*
+ * GET_DMA_MMAP buffers otherwise live until the file is released, so a
+ * client that keeps /dev/avpu open across encoder restarts can hand them
+ * back here once it has unmapped them. A buffer that is still mapped is
+ * refused, so the hardware/user view of it can never point at freed memory.
+ */
+int avpu_ioctl_free_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
+			    unsigned long arg)
+{
+	struct avpu_dma_info info;
+	struct avpu_dma_buf_mmap *cur, *found = NULL;
+	int ret = -EINVAL;
+
+	if (copy_from_user(&info, (struct avpu_dma_info *)arg, sizeof(info)))
+		return -EFAULT;
+	if (info.fd & ~PAGE_MASK)
+		return -EINVAL;
+
+	spin_lock(&chan->lock);
+	list_for_each_entry(cur, &chan->mem, list) {
+		if (cur->buf_id != (int)(info.fd >> PAGE_SHIFT))
+			continue;
+		if (atomic_read(&cur->map_count)) {
+			ret = -EBUSY;
+		} else {
+			list_del(&cur->list);
+			found = cur;
+			ret = 0;
+		}
+		break;
+	}
+	spin_unlock(&chan->lock);
+
+	if (found) {
+		avpu_free_dma(dev, found->buf);
+		kfree(found);
+	}
+	return ret;
 }
 
 int avpu_ioctl_get_dmabuf_dma_addr(struct device *dev, unsigned long arg)

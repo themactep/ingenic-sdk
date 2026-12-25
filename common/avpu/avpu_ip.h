@@ -70,6 +70,7 @@ struct avpu_dma_buf_mmap {
 	struct list_head list;
 	struct avpu_dma_buffer *buf;
 	int buf_id;
+	atomic_t map_count;	/* live user mappings (vm open/close) */
 };
 
 struct avpu_codec_chan {
