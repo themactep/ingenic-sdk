@@ -158,6 +158,8 @@ static int avpu_codec_release(struct inode *inode, struct file *filp)
 	list_for_each_safe(pos, n, &chan->mem){
 		tmp = list_entry(pos, struct avpu_dma_buf_mmap, list);
 		list_del(pos);
+		/* Every mapping holds a file reference, so none is left here. */
+		avpu_free_dma(chan->codec->device, tmp->buf);
 		kfree(tmp);
 	}
 
@@ -177,17 +179,40 @@ static long avpu_codec_compat_ioctl(struct file *file, unsigned int cmd,
 	return ret;
 }
 
-static struct avpu_dma_buffer *find_buf_by_id(struct avpu_codec_chan *chan, int desc_id)
+static struct avpu_dma_buf_mmap *find_buf_by_id(struct avpu_codec_chan *chan,
+					       int desc_id)
 {
 	struct avpu_dma_buf_mmap *cur_buf_mmap;
 
 	list_for_each_entry(cur_buf_mmap, &chan->mem, list){
 		if (cur_buf_mmap->buf_id == desc_id)
-			return cur_buf_mmap->buf;
+			return cur_buf_mmap;
 	}
 
 	return NULL;
 }
+
+/* Count the user mappings of a buffer (fork and a split by a partial
+ * munmap open a vma, every unmap closes one) so FREE_DMA_MMAP can refuse
+ * a buffer that is still mapped. */
+static void avpu_dma_vm_open(struct vm_area_struct *vma)
+{
+	struct avpu_dma_buf_mmap *buf_mmap = vma->vm_private_data;
+
+	atomic_inc(&buf_mmap->map_count);
+}
+
+static void avpu_dma_vm_close(struct vm_area_struct *vma)
+{
+	struct avpu_dma_buf_mmap *buf_mmap = vma->vm_private_data;
+
+	atomic_dec(&buf_mmap->map_count);
+}
+
+static const struct vm_operations_struct avpu_dma_vm_ops = {
+	.open	= avpu_dma_vm_open,
+	.close	= avpu_dma_vm_close,
+};
 
 static int avpu_dma_mmap(struct file *filp, struct vm_area_struct *vma)
 {
@@ -197,21 +222,34 @@ static int avpu_dma_mmap(struct file *filp, struct vm_area_struct *vma)
 	/* offset if already in page */
 	int desc_id = vma->vm_pgoff;
 	int ret = 0;
-	struct avpu_dma_buffer *buf = find_buf_by_id(chan, desc_id);
+	struct avpu_dma_buf_mmap *buf_mmap;
+	struct avpu_dma_buffer *buf;
 
-	if (!buf)
+	/* Look up and pin under the list lock: FREE_DMA_MMAP takes the same
+	 * lock and refuses a buffer with a mapping. */
+	spin_lock(&chan->lock);
+	buf_mmap = find_buf_by_id(chan, desc_id);
+	if (buf_mmap)
+		atomic_inc(&buf_mmap->map_count);
+	spin_unlock(&chan->lock);
+
+	if (!buf_mmap)
 		return -EINVAL;
+	buf = buf_mmap->buf;
 
 	vma->vm_pgoff = 0;
 
 	ret = dma_mmap_coherent(chan->codec->device, vma, buf->cpu_handle,
 				buf->dma_handle, vsize);
 	if (ret < 0) {
+		atomic_dec(&buf_mmap->map_count);
 		pr_err("Remapping memory failed, error: %d\n", ret);
 		return ret;
 	}
 
 	vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
+	vma->vm_private_data = buf_mmap;
+	vma->vm_ops = &avpu_dma_vm_ops;
 
 	return 0;
 }
@@ -359,6 +397,8 @@ static long avpu_codec_ioctl(struct file *filp, unsigned int cmd,
 	switch (cmd) {
 	case GET_DMA_MMAP:
 		return avpu_ioctl_get_dma_mmap(codec->device, chan, arg);
+	case FREE_DMA_MMAP:
+		return avpu_ioctl_free_dma_mmap(codec->device, chan, arg);
 	case GET_DMA_FD:
 		return avpu_ioctl_get_dma_fd(codec->device, arg);
 	case GET_DMA_PHY:
