@@ -532,6 +532,10 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	hmax = value;
 	ret += sensor_read(sd, 0x301d, &value);
 	hmax = ((value << 8) | hmax) >> 1;
+	if (ret != 0 || hmax == 0) {
+		printk("err: sensor_read hmax err\n");
+		return -1;
+	}
 
 	vmax = ((pclk << 4) / (hmax * (newformat >> 4)));
 	ret += sensor_write(sd, 0x3018, vmax & 0xff);
