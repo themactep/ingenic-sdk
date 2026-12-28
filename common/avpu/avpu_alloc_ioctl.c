@@ -31,9 +31,16 @@ int add_buffer_to_list(struct avpu_codec_chan *chan, struct avpu_dma_buffer *buf
 	struct avpu_dma_buf_mmap *buf_mmap = kmalloc(sizeof(*buf_mmap), GFP_KERNEL);
 
 	if (!buf_mmap)
-		return -1;
+		return -ENOMEM;
 	buf_mmap->buf = buf;
+	atomic_set(&buf_mmap->map_count, 0);
 	spin_lock(&chan->lock);
+	/* ids are never reused; id << PAGE_SHIFT must fit the __u32 offset */
+	if (chan->num_bufs >= (1 << (32 - PAGE_SHIFT))) {
+		spin_unlock(&chan->lock);
+		kfree(buf_mmap);
+		return -ENOSPC;
+	}
 	list_add_tail(&buf_mmap->list, &chan->mem);
 	buf_mmap->buf_id = chan->num_bufs++;
 	spin_unlock(&chan->lock);
@@ -45,6 +52,7 @@ int avpu_ioctl_get_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
 {
 	struct avpu_dma_info info;
 	struct avpu_dma_buffer *buf = NULL;
+	int id;
 
 	if (copy_from_user(&info, (struct avpu_dma_info *)arg, sizeof(info)))
 		return -EFAULT;
@@ -56,11 +64,13 @@ int avpu_ioctl_get_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
 		return -ENOMEM;
 	}
 
-	info.fd = add_buffer_to_list(chan, buf);
-	if (info.fd == -1)
-		return -ENOMEM;
+	id = add_buffer_to_list(chan, buf);
+	if (id < 0) {
+		avpu_free_dma(dev, buf);
+		return id;
+	}
 	/* offset for mmap needs to be a multiple of page size */
-	info.fd = info.fd << PAGE_SHIFT;
+	info.fd = (__u32)id << PAGE_SHIFT;
 
 	info.phy_addr = (__u32)buf->dma_handle;
 
@@ -71,6 +81,46 @@ int avpu_ioctl_get_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
 		return -EFAULT;
 
 	return 0;
+}
+
+/*
+ * GET_DMA_MMAP buffers are otherwise never freed, not even on release.
+ * The client hands a buffer back here once it has unmapped it and the
+ * encoder no longer uses it. A buffer that is still mapped is refused,
+ * so no user mapping can point at freed memory.
+ */
+int avpu_ioctl_free_dma_mmap(struct device *dev, struct avpu_codec_chan *chan,
+			    unsigned long arg)
+{
+	struct avpu_dma_info info;
+	struct avpu_dma_buf_mmap *cur, *found = NULL;
+	int ret = -EINVAL;
+
+	if (copy_from_user(&info, (struct avpu_dma_info *)arg, sizeof(info)))
+		return -EFAULT;
+	if (info.fd & ~PAGE_MASK)
+		return -EINVAL;
+
+	spin_lock(&chan->lock);
+	list_for_each_entry(cur, &chan->mem, list) {
+		if (cur->buf_id != (int)(info.fd >> PAGE_SHIFT))
+			continue;
+		if (atomic_read(&cur->map_count)) {
+			ret = -EBUSY;
+		} else {
+			list_del(&cur->list);
+			found = cur;
+			ret = 0;
+		}
+		break;
+	}
+	spin_unlock(&chan->lock);
+
+	if (found) {
+		avpu_free_dma(dev, found->buf);
+		kfree(found);
+	}
+	return ret;
 }
 
 int avpu_ioctl_get_dmabuf_dma_addr(struct device *dev, unsigned long arg)
