@@ -496,7 +496,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	unsigned int pclk = 0;
 	unsigned short hmax = 0;
 	unsigned short vmax = 0;
-	unsigned short cur_int = 0;
+	int cur_int = 0;
 	unsigned short shs = 0;
 	unsigned char value = 0;
 	unsigned int newformat = 0; // the format is 24.8
@@ -537,11 +537,6 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 		return -1;
 	}
 
-	vmax = ((pclk << 4) / (hmax * (newformat >> 4)));
-	ret += sensor_write(sd, 0x3018, vmax & 0xff);
-	ret += sensor_write(sd, 0x3019, (vmax >> 8) & 0xff);
-	ret += sensor_write(sd, 0x301a, (vmax >> 16) & 0x03);
-
 	/*record current integration time*/
 	ret += sensor_read(sd, 0x3020, &value);
 	shs = value;
@@ -550,6 +545,20 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	ret += sensor_read(sd, 0x3022, &value);
 	shs = ((value & 0x03) << 16) | shs;
 	cur_int = sensor->video.attr->total_height - shs - 2;
+	if (ret != 0) {
+		ISP_ERROR("err: sensor_read shs err\n");
+		return -1;
+	}
+
+	vmax = ((pclk << 4) / (hmax * (newformat >> 4)));
+	ret += sensor_write(sd, 0x3018, vmax & 0xff);
+	ret += sensor_write(sd, 0x3019, (vmax >> 8) & 0xff);
+	ret += sensor_write(sd, 0x301a, (vmax >> 16) & 0x03);
+	/* a shorter frame cannot hold the old integration time */
+	if (cur_int > vmax - 2)
+		cur_int = vmax - 2;
+	if (cur_int < 1)
+		cur_int = 1;
 
 	sensor->video.fps = fps;
 	sensor->video.attr->max_integration_time_native = vmax - 2;
