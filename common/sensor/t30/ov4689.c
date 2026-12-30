@@ -53,6 +53,10 @@ static int pwdn_gpio = -1;
 module_param(pwdn_gpio, int, S_IRUGO);
 MODULE_PARM_DESC(pwdn_gpio, "Power down GPIO NUM");
 
+/* GPIOs this module owns: requested in g_chip_ident(), freed in remove() only when held */
+static bool reset_gpio_held;
+static bool pwdn_gpio_held;
+
 static int sensor_resolution = SENSOR_RES_300;
 module_param(sensor_resolution, int, S_IRUGO);
 MODULE_PARM_DESC(sensor_resolution, "Sensor Resolution set interface");
@@ -2284,29 +2288,33 @@ static int sensor_g_chip_ident(struct tx_isp_subdev *sd, struct tx_isp_chip_iden
 	struct i2c_client *client = tx_isp_get_subdevdata(sd);
 	unsigned int ident = 0;
 	int ret = ISP_SUCCESS;
-	if (reset_gpio != -1) {
+	if (reset_gpio != -1 && !reset_gpio_held) {
 		ret = private_gpio_request(reset_gpio, "sensor_reset");
-		if (!ret) {
-			private_gpio_direction_output(reset_gpio, 1);
-			private_msleep(5);
-			private_gpio_direction_output(reset_gpio, 0);
-			private_msleep(5);
-			private_gpio_direction_output(reset_gpio, 1);
-			private_msleep(10);
-		} else {
+		if (!ret)
+			reset_gpio_held = true;
+		else
 			ISP_ERROR("gpio request failed %d\n", reset_gpio);
-		}
 	}
-	if (pwdn_gpio != -1) {
+	if (reset_gpio_held) {
+		private_gpio_direction_output(reset_gpio, 1);
+		private_msleep(5);
+		private_gpio_direction_output(reset_gpio, 0);
+		private_msleep(5);
+		private_gpio_direction_output(reset_gpio, 1);
+		private_msleep(10);
+	}
+	if (pwdn_gpio != -1 && !pwdn_gpio_held) {
 		ret = private_gpio_request(pwdn_gpio, "sensor_pwdn");
-		if (!ret) {
-			private_gpio_direction_output(pwdn_gpio, 1);
-			private_msleep(10);
-			private_gpio_direction_output(pwdn_gpio, 0);
-			private_msleep(10);
-		} else {
+		if (!ret)
+			pwdn_gpio_held = true;
+		else
 			ISP_ERROR("gpio request failed %d\n", pwdn_gpio);
-		}
+	}
+	if (pwdn_gpio_held) {
+		private_gpio_direction_output(pwdn_gpio, 1);
+		private_msleep(10);
+		private_gpio_direction_output(pwdn_gpio, 0);
+		private_msleep(10);
 	}
 	ret = sensor_detect(sd, &ident);
 	if (ret) {
@@ -2501,10 +2509,14 @@ static int sensor_remove(struct i2c_client *client) {
 	struct tx_isp_subdev *sd = private_i2c_get_clientdata(client);
 	struct tx_isp_sensor *sensor = tx_isp_get_subdev_hostdata(sd);
 
-	if (reset_gpio != -1)
+	if (reset_gpio_held) {
 		private_gpio_free(reset_gpio);
-	if (pwdn_gpio != -1)
+		reset_gpio_held = false;
+	}
+	if (pwdn_gpio_held) {
 		private_gpio_free(pwdn_gpio);
+		pwdn_gpio_held = false;
+	}
 
 	private_clk_disable(sensor->mclk);
 	private_clk_put(sensor->mclk);
