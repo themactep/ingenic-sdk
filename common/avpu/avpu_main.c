@@ -27,6 +27,7 @@
 #include <linux/uaccess.h>
 #include <linux/vmalloc.h>
 #include <linux/resource.h>
+#include <asm/cpu-info.h>
 
 #include "avpu_ioctl.h"
 #include "avpu_alloc_ioctl.h"
@@ -339,15 +340,54 @@ static int write_reg(struct avpu_codec_chan *chan, unsigned long arg)
 #if 1
 static long jz_cmd_flush_cache(long arg)
 {
+	const struct cpuinfo_mips *c = &cpu_data[0];
 	struct flush_cache_info info;
-	long ret = 0;
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma;
+	unsigned long addr, end, whole;
+
 	if (copy_from_user(&info, (void *)arg, sizeof(info))) {
 		return -EFAULT;
 	}
 
+	/* dma_cache_sync() ends in BUG() for any other direction and for length 0 */
+	if (!valid_dma_direction(info.dir))
+		return -EINVAL;
+	if (!info.len)
+		return 0;
+
+	/*
+	 * From the size of the larger cache on, the whole cache is written back
+	 * and the address is never used (the vendor libimp flushes with a fixed
+	 * length of 1 MiB).  Below that the cache instructions run on the
+	 * caller's address: a hole or a kernel address faults without a fixup.
+	 * Flush only the mappings that follow the start without a gap.
+	 */
+	whole = max(c->dcache.sets * c->dcache.ways * c->dcache.linesz,
+		    c->scache.sets * c->scache.ways * c->scache.linesz);
+	if (!whole || info.len < whole) {
+		addr = info.addr;
+		end = addr + info.len;
+		if (end < addr || end > TASK_SIZE || !mm)
+			return -EFAULT;
+		down_read(&mm->mmap_sem);
+		while (addr < end) {
+			vma = find_vma(mm, addr);
+			if (!vma || vma->vm_start > addr || !(vma->vm_flags & (VM_READ | VM_WRITE)))
+				break;
+			addr = vma->vm_end;
+		}
+		/* dropped before the flush: a page fault there takes it again */
+		up_read(&mm->mmap_sem);
+		if (addr == info.addr)
+			return -EFAULT;
+		if (addr < end)
+			info.len = addr - info.addr;
+	}
+
 	dma_cache_sync(NULL, (void *)info.addr, info.len, info.dir);
 
-	return ret;
+	return 0;
 }
 #endif
 static long avpu_codec_ioctl(struct file *filp, unsigned int cmd,
