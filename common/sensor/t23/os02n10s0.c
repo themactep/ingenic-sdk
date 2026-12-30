@@ -727,7 +727,7 @@ static int os02n10_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		wsize = &os02n10_win_sizes[0];
 		os02n10_attr.data_type = TX_SENSOR_DATA_TYPE_LINEAR;
 		os02n10_attr.max_dgain = 0;
-		os02n10_attr.max_again = 265053;
+		os02n10_attr.max_again = 259142;
 		os02n10_attr.min_integration_time = 2;
 		os02n10_attr.max_integration_time = 1142 - 9;
 		os02n10_attr.total_width = 290;

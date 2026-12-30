@@ -1197,7 +1197,7 @@ static int sensor_probe(struct i2c_client *client, const struct i2c_device_id *i
 	for (i = 0; i < ARRAY_SIZE(sensor_win_sizes); i++)
 		sensor_win_sizes[i].mbus_code = mbus;
 
-	sensor_attr.max_again = 262144;
+	sensor_attr.max_again = 258760;
 	sensor_attr.max_dgain = 0; // sensor_attr.max_dgain;
 	sd = &sensor->sd;
 	video = &sensor->video;

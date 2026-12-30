@@ -195,7 +195,7 @@ struct tx_isp_sensor_attribute sensor_attr = {
 					.hblanking = 0,
 				},
 		},
-	.max_again = 260986,
+	.max_again = 259138,
 	.max_dgain = 0,
 	.min_integration_time = 1,
 	.min_integration_time_native = 1,
@@ -773,7 +773,7 @@ static int sensor_probe(struct i2c_client *client, const struct i2c_device_id *i
 		goto err_set_sensor_gpio;
 
 	sensor_attr.dvp.gpio = sensor_gpio_func;
-	sensor_attr.max_again = 260986;
+	sensor_attr.max_again = 259138;
 	sensor_attr.max_dgain = 0;
 	sd = &sensor->sd;
 	video = &sensor->video;
