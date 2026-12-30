@@ -868,7 +868,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	else
 		ISP_INFO("Do not support this sensor raw mode.\n");
 
-	vts = (pclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16));
+	vts = sensor_fps_scale(pclk, hts, fps);
 	Cmd_Lpf = vts - 1;
 	ret += sensor_write(sd, 0xef, 0x01);
 	ret += sensor_write(sd, 0x0b, (unsigned char)(Cmd_Lpf & 0xff));

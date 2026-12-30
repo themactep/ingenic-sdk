@@ -665,7 +665,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	ret += sensor_read(sd, 0x3034, &value);
 	hmax = (hmax << 8) | value;
 
-	vmax = sclk * (fps & 0xffff) / hmax / ((fps & 0xffff0000) >> 16);
+	vmax = sensor_fps_scale(sclk, hmax, fps);
 
 	ret += sensor_write(sd, 0x3030, vmax & 0xff);
 	ret += sensor_write(sd, 0x3031, (vmax >> 8) & 0xff);

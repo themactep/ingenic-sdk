@@ -798,7 +798,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 		ISP_WARNING("NOTE:fps is fixed in hdr mode currently !!\n");
 		return 0;
 	}
-	vmax = sclk * (fps & 0xffff) / hmax / ((fps & 0xffff0000) >> 16);
+	vmax = sensor_fps_scale(sclk, hmax, fps);
 	ret += sensor_write(sd, 0x3018, vmax & 0xff);
 	ret += sensor_write(sd, 0x3019, (vmax >> 8) & 0xff);
 	ret += sensor_write(sd, 0x301a, (vmax >> 16) & 0x03);

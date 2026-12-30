@@ -1057,7 +1057,7 @@ static int os02n10_set_fps(struct tx_isp_subdev *sd, int fps) {
 		return ret;
 	}
 
-	vts = sclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(sclk, hts, fps);
 
 	os02n10_write(sd, 0x15, (unsigned char)(vts & 0xff));
 	os02n10_write(sd, 0x14, (unsigned char)(vts >> 8));

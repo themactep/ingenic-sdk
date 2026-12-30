@@ -757,7 +757,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	}
 
 	hts = (hts << 8) + val;
-	vts = clk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(clk, hts, fps);
 	if (fsync_mode == 2 || fsync_mode == 3) {
 		vts += 1;
 	}
