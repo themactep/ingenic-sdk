@@ -518,7 +518,7 @@ static int sensor_set_fps(struct tx_isp_sensor *sensor, int fps) {
 
 	hb = ((hb & 0x0f) << 8) + tmp;
 	hts = line_length_df + hb;
-	vts = pclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(pclk, hts, fps);
 	vb = vts - frame_length_df;
 	vb_bf = vb - vb_af;
 	ret += sensor_write(sd, 0x0b, (unsigned char)(vb_bf & 0xff));

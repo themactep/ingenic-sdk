@@ -852,7 +852,7 @@ static int sensor_set_fps(struct tx_isp_sensor *sensor, int fps) {
 		return -1;
 	hts = ((hts << 8) + tmp) * 2;
 
-	vts = pclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(pclk, hts, fps);
 	drop_frame_reg = vts - 0x265;
 	ISP_INFO("hts = 0x%x=%d\n fps = 0x%x=%d\n vts = 0x%x=%d\n", hts, hts, fps, fps, vts, vts);
 

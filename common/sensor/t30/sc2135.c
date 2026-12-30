@@ -969,7 +969,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 		return -1;
 	hts = ((hts << 8) + tmp) * 2;
 
-	vts = pclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(pclk, hts, fps);
 	drop_frame_reg = vts - 0x265;
 
 	ret += sensor_write(sd, 0x320f, (unsigned char)(vts & 0xff));

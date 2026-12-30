@@ -774,7 +774,7 @@ static int sensor_set_fps(struct tx_isp_subdev *sd, int fps) {
 	hts = hts << 1;
 
 	ISP_INFO("----set_fps is start------\n");
-	vts = sclk * (fps & 0xffff) / hts / ((fps & 0xffff0000) >> 16);
+	vts = sensor_fps_scale(sclk, hts, fps);
 	ret = sensor_write(sd, 0x320f, (unsigned char)(vts & 0xff));
 	ret += sensor_write(sd, 0x320e, (unsigned char)(vts >> 8));
 	ISP_INFO("----set_fps is end------\n");
