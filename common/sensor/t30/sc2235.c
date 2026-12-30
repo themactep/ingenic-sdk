@@ -988,6 +988,10 @@ static int sensor_probe(struct i2c_client *client, const struct i2c_device_id *i
 	int ret;
 	unsigned int rate = 0;
 
+	if (sensor_max_fps != TX_SENSOR_MAX_FPS_25 && sensor_max_fps != TX_SENSOR_MAX_FPS_15) {
+		ISP_ERROR("sensor_max_fps %d is not supported.\n", sensor_max_fps);
+		return -EINVAL;
+	}
 	sensor = (struct tx_isp_sensor *)kzalloc(sizeof(*sensor), GFP_KERNEL);
 	if (!sensor) {
 		ISP_ERROR("Failed to allocate sensor subdev.\n");
