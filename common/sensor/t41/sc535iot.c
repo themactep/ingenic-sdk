@@ -1717,7 +1717,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.mipi.clk = 900;
 		sensor_attr.data_type = TX_SENSOR_DATA_TYPE_LINEAR;
 		sensor_attr.max_dgain = 0;
-		sensor_attr.max_again = 327680;
+		sensor_attr.max_again = 326560;
 		sensor_attr.min_integration_time = 2;
 		sensor_attr.max_integration_time = 2000 - 8;
 		sensor_attr.total_width = 1500;
@@ -1739,7 +1739,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.mipi.clk = 900;
 		sensor_attr.data_type = TX_SENSOR_DATA_TYPE_WDR_DOL;
 		sensor_attr.max_dgain = 0;
-		sensor_attr.max_again = 327680;
+		sensor_attr.max_again = 326560;
 		sensor_attr.min_integration_time = 2;
 		sensor_attr.max_integration_time = 4000 - 242 - 11;
 		sensor_attr.total_width = 1500;
@@ -1752,7 +1752,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.min_integration_time_native = sensor_attr.min_integration_time;
 		sensor_attr.expo_fs = 1;
 #ifdef SENSOR_WDR_2_FRAME
-		sensor_attr.max_again_short = 327680;
+		sensor_attr.max_again_short = 326560;
 		sensor_attr.min_integration_time_short = 2;
 		sensor_attr.max_integration_time_short = 242 - 9;
 		sensor_attr.wdr_cache = wdr_line * sensor_attr.total_width;
@@ -1767,7 +1767,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.mipi.clk = 900;
 		sensor_attr.data_type = TX_SENSOR_DATA_TYPE_LINEAR;
 		sensor_attr.max_dgain = 0;
-		sensor_attr.max_again = 327680;
+		sensor_attr.max_again = 326560;
 		sensor_attr.min_integration_time = 2;
 		sensor_attr.max_integration_time = 2000 - 8;
 		sensor_attr.total_width = 1500;
@@ -1789,7 +1789,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.mipi.clk = 1080;
 		sensor_attr.data_type = TX_SENSOR_DATA_TYPE_WDR_DOL;
 		sensor_attr.max_dgain = 0;
-		sensor_attr.max_again = 327680;
+		sensor_attr.max_again = 326560;
 		sensor_attr.min_integration_time = 2;
 		sensor_attr.max_integration_time = 2993;
 		sensor_attr.total_width = 1875;
@@ -1802,7 +1802,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		sensor_attr.min_integration_time_native = sensor_attr.min_integration_time;
 		sensor_attr.expo_fs = 1;
 #ifdef SENSOR_WDR_2_FRAME
-		sensor_attr.max_again_short = 327680;
+		sensor_attr.max_again_short = 326560;
 		sensor_attr.min_integration_time_short = 2;
 		sensor_attr.max_integration_time_short = 187;
 		sensor_attr.wdr_cache = wdr_line * sensor_attr.total_width;

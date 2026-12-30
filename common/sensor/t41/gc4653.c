@@ -656,7 +656,7 @@ static int sensor_setting_select(struct tx_isp_subdev *sd, int deboot) {
 		wsize = &sensor_win_sizes[0];
 		sensor_attr.data_type = TX_SENSOR_DATA_TYPE_LINEAR;
 		sensor_attr.max_dgain = 0;
-		sensor_attr.max_again = 409243;
+		sensor_attr.max_again = 409249;
 		sensor_attr.min_integration_time = 2;
 		sensor_attr.max_integration_time = 1920 - 1;
 		sensor_attr.total_width = 3000;

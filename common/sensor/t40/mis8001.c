@@ -387,7 +387,7 @@ struct tx_isp_sensor_attribute sensor_attr = {
 			.mipi_sc.sensor_fid_mode = 0,
 			.mipi_sc.sensor_mode = TX_SENSOR_DEFAULT_MODE,
 		},
-	.max_again = 327676,
+	.max_again = 327675,
 	.max_dgain = 0,
 	.min_integration_time = 2,
 	.min_integration_time_native = 2,

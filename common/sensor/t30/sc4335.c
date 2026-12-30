@@ -894,7 +894,7 @@ static int sensor_probe(struct i2c_client *client, const struct i2c_device_id *i
 	private_clk_set_rate(sensor->mclk, 27000000);
 	private_clk_enable(sensor->mclk);
 
-	sensor_attr.max_again = 261773;
+	sensor_attr.max_again = 260651;
 	sensor_attr.max_dgain = 0;
 
 	sd = &sensor->sd;

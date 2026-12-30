@@ -1,0 +1,6 @@
+# Known results of tools/check_sensor_again.py that are listed, not failed.
+# Format: <path> <field|-> <kind> <cap|-> # reason
+# A line here that the tree no longer produces fails the full-tree run (stale).
+#
+# Loop forms the script does not model, checked by hand:
+common/sensor/t20/ar0130.c - unchecked - # two tables: requests < 95645 walk sensor_again_lut (last entry 95645, always hit), the rest sensor_again_dcg_lut (cap 237134 = its last entry)
