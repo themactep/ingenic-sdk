@@ -42,6 +42,7 @@ static struct audio_dsp_device* globe_dspdev = NULL;
 extern dma_addr_t ingenic_dmic_get_dma_current_trans_addr(void);
 
 extern int ingenic_dmic_dma_init(dma_addr_t dma_addr, unsigned int fragment_size, unsigned int fragment_cnt);
+extern int ingenic_dmic_dma_deinit(void);
 
 static void dsp_workqueue_handle(struct work_struct *work) {
 	struct audio_dsp_device *dsp = container_of(work, struct audio_dsp_device, workqueue);
@@ -639,6 +640,8 @@ static long dsp_create_dma_chan(struct audio_route *route) {
 #endif
 		if (!desc) {
 			dev_err(NULL, "cannot prepare slave dma\n");
+			pr_kfree(manage->fragments);
+			manage->fragments = NULL;
 			ret = -EINVAL;
 			goto out;
 		}
@@ -651,17 +654,28 @@ out:
 }
 
 static int dsp_destroy_dma_chan(struct audio_route *route) {
+	struct audio_dsp_device *dsp = route->priv;
+	unsigned long lock_flags;
 	struct dsp_data_manage *manage = NULL;
 	struct audio_pipe *pipe = NULL;
 	long ret = AUDIO_SUCCESS;
 
-	if (route->state != AUDIO_BUSY_STATE)
+	/* a failed enable comes here before the route is busy */
+	if (!route->manage.fragments)
 		goto out;
+
+	/* the timer uses the fragments of a busy route */
+	spin_lock_irqsave(&dsp->slock, lock_flags);
+	route->state = AUDIO_OPEN_STATE;
+	spin_unlock_irqrestore(&dsp->slock, lock_flags);
+
 	/* deinit fragments manage and dma channel */
 	manage = &route->manage;
 	pipe = route->pipe;
 	if (route->index != AUDIO_ROUTE_DMIC_ID)
 		dmaengine_terminate_all(pipe->dma_chan);
+	else
+		ingenic_dmic_dma_deinit();
 
 	/* destroy fragments manage */
 	if (manage->fragments) {
