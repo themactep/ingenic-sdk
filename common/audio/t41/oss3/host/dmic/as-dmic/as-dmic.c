@@ -575,12 +575,12 @@ static int ingenic_dmic_platform_remove(struct platform_device *pdev)
 		return -1;
 	}
     subdevs = pdev->dev.platform_data;
-	platform_driver_unregister(&ingenic_dmic_dma_driver);
 	platform_device_unregister(subdevs[0]);
-	platform_driver_unregister(&ingenic_dmic_dbus_driver);
+	platform_driver_unregister(&ingenic_dmic_dma_driver);
 	platform_device_unregister(subdevs[1]);
-	platform_driver_unregister(&ingenic_dmic_fmtcov_driver);
+	platform_driver_unregister(&ingenic_dmic_dbus_driver);
 	platform_device_unregister(subdevs[2]);
+	platform_driver_unregister(&ingenic_dmic_fmtcov_driver);
 	deinit_dma_config(dmic, &pdev->dev);
 	//clk_disable(dmic->clk);
 	//clk_put(dmic->clk);
@@ -588,7 +588,6 @@ static int ingenic_dmic_platform_remove(struct platform_device *pdev)
 	kfree(dmic->info);
 	kfree(dmic->pipe);
 	devm_iounmap(&pdev->dev, dmic->io_base);
-	kfree(dmic);
 	return 0;
 }
 
