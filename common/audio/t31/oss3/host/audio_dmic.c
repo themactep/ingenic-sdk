@@ -424,9 +424,10 @@ static void deinit_dma_config(struct audio_dmic_device *dmic, struct device *dev
 		if (dmic->pipe->vaddr) {
 			audio_info_print("deinit dev = %p, size = %d, pipe->vaddr = %p, pipe->paddr = 0x%08x.\n", dev, dmic->pipe->reservesize, dmic->pipe->vaddr, dmic->pipe->paddr);
 		}
-		dmic->pipe->vaddr = NULL;
 		dma_release_channel(dmic->pipe->dma_chan);
 		dmic->pipe->dma_chan = NULL;
+		dma_free_noncoherent(dev, dmic->pipe->reservesize, dmic->pipe->vaddr, dmic->pipe->paddr);
+		dmic->pipe->vaddr = NULL;
 	}
 }
 
@@ -537,8 +538,8 @@ static int dmic_probe(struct platform_device *pdev)
 
 failed_register_dmic_pipe:
 	clk_disable_unprepare(dmic->clk);
-
 err_get_dmic_clk:
+	deinit_dma_config(dmic, &pdev->dev);
 	kfree(dmic_info);
 err_dmicinfo_alloc:
 err_init_dmic_dma:
