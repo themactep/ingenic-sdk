@@ -372,6 +372,7 @@ static void deinit_dma_config(struct ingenic_dmic *dmic, struct device *dev)
 
 		if (dmic->pipe->vaddr) {
 			audio_info_print("deinit dev = %p, size = %d, pipe->vaddr = %p, pipe->paddr = 0x%08x.\n", dev, dmic->pipe->reservesize, dmic->pipe->vaddr, dmic->pipe->paddr);
+			dma_free_noncoherent(dev, dmic->pipe->reservesize, dmic->pipe->vaddr, dmic->pipe->paddr);
 		}
 		dmic->pipe->vaddr = NULL;
 	}
@@ -541,8 +542,9 @@ static int ingenic_dmic_platform_probe(struct platform_device *pdev)
 	return 0;
 
 failed_register_dmic_pipe:
-	deinit_dma_config(dmic, &pdev->dev);
+	clk_disable_unprepare(dmic->clk);
 err_get_dmic_clk:
+	deinit_dma_config(dmic, &pdev->dev);
 err_init_dma_config:
 err_set_gpio_func:
 	kfree(dmic_info);
@@ -575,20 +577,18 @@ static int ingenic_dmic_platform_remove(struct platform_device *pdev)
 		return -1;
 	}
     subdevs = pdev->dev.platform_data;
-	platform_driver_unregister(&ingenic_dmic_dma_driver);
 	platform_device_unregister(subdevs[0]);
-	platform_driver_unregister(&ingenic_dmic_dbus_driver);
+	platform_driver_unregister(&ingenic_dmic_dma_driver);
 	platform_device_unregister(subdevs[1]);
-	platform_driver_unregister(&ingenic_dmic_fmtcov_driver);
+	platform_driver_unregister(&ingenic_dmic_dbus_driver);
 	platform_device_unregister(subdevs[2]);
+	platform_driver_unregister(&ingenic_dmic_fmtcov_driver);
 	deinit_dma_config(dmic, &pdev->dev);
-	//clk_disable(dmic->clk);
-	//clk_put(dmic->clk);
+	clk_disable_unprepare(dmic->clk);
 
 	kfree(dmic->info);
 	kfree(dmic->pipe);
 	devm_iounmap(&pdev->dev, dmic->io_base);
-	kfree(dmic);
 	return 0;
 }
 

@@ -249,7 +249,10 @@ static int ingenic_dmic_dma_probe(struct platform_device *pdev)
 
 static int ingenic_dmic_dma_remove(struct platform_device *pdev)
 {
-	//struct ingenic_dmic_dma *as_dma = platform_get_drvdata(pdev);
+	struct ingenic_dmic_dma *dmic_dma = platform_get_drvdata(pdev);
+
+	ingenic_dmic_dma_free_descs(dmic_dma);
+	dma_pool_destroy(dmic_dma->desc_pool);
 	platform_set_drvdata(pdev, NULL);
 	return 0;
 }

@@ -85,8 +85,8 @@ static void dsp_workqueue_handle(struct work_struct *work)
 	spin_unlock_irqrestore(&dsp->slock, lock_flags);
 
 	/* sync amic and amic's aec */
-	if(amic_route && aec_route){
-		mutex_lock(&amic_route->mlock);
+	/* enable holds the lock while the codec settles: do not stall the speaker */
+	if(amic_route && aec_route && mutex_trylock(&amic_route->mlock)){
 		if(amic_route->state == AUDIO_BUSY_STATE){
 			io_late = 0;
 			dma_tracer = amic_route->manage.dma_tracer;
@@ -324,9 +324,9 @@ static inline long dsp_ioctl_sync_ao_stream(struct audio_dsp_device *dsp)
 	unsigned int cnt_flag = 0;
 	struct audio_route *route = dsp == NULL ? NULL : &(dsp->routes[AUDIO_ROUTE_SPK_ID]);
 
-	if(!route){
+	if(!route || !route->pipe){
 		audio_warn_print("%d; Can't support audio speaker!\n", __LINE__);
-		return -EPERM;
+		return -ENODEV;
 	}
 
 	mutex_lock(&route->mlock);
@@ -363,9 +363,9 @@ static inline long dsp_ioctl_clear_ao_stream(struct audio_dsp_device *dsp)
 	unsigned int io_tracer = 0;
 	struct audio_route *route = dsp == NULL ? NULL : &(dsp->routes[AUDIO_ROUTE_SPK_ID]);
 
-	if(!route){
+	if(!route || !route->pipe){
 		audio_warn_print("%d; Can't support audio speaker!\n", __LINE__);
-		return -EPERM;
+		return -ENODEV;
 	}
 
 	mutex_lock(&route->mlock);
@@ -395,6 +395,8 @@ static long dsp_config_route_param(struct audio_dsp_device *dsp, enum auido_rout
 	long ret = AUDIO_SUCCESS;
 
 	route = &(dsp->routes[index]);
+	if(!route->pipe)
+		return -ENODEV;
 	if(route->rate == param->rate && route->format == param->format
 			&& route->channel == param->channel){
 		goto out;
@@ -424,6 +426,8 @@ static long dsp_config_aec_route_param(struct audio_dsp_device *dsp, unsigned in
 	long ret = AUDIO_SUCCESS;
 
 	route = &(dsp->routes[AUDIO_ROUTE_AEC_ID]);
+	if(!route->pipe)
+		return -ENODEV;
 	if(route->rate == param->rate && route->format == param->format){
 		goto out;
 	}
@@ -488,6 +492,7 @@ static long dsp_create_dma_chan(struct audio_route *route)
 	/* create fragments manage */
 	if(manage->fragments){
 		pr_kfree(manage->fragments);
+		manage->fragments = NULL;
 		manage->fragment_cnt = 0;
 		manage->fragment_size = 0;
 	}
@@ -498,6 +503,10 @@ static long dsp_create_dma_chan(struct audio_route *route)
 		manage->sample_size = route->channel*format_to_bytes(route->format);
 	}
 	manage->fragment_size = (route->rate / 100) * manage->sample_size * fragment_time;
+	if(manage->fragment_size == 0 || manage->fragment_size > pipe->reservesize){
+		audio_warn_print("route %d: no buffer for a sample rate of %d\n", route->index, route->rate);
+		return -EINVAL;
+	}
 	if(route->index == AUDIO_ROUTE_AEC_ID){
 		parent = route->parent;
 		manage->fragment_cnt = parent->manage.fragment_cnt;
@@ -534,6 +543,8 @@ static long dsp_create_dma_chan(struct audio_route *route)
 
 	if (!desc) {
 		dev_err(NULL, "cannot prepare slave dma\n");
+		pr_kfree(manage->fragments);
+		manage->fragments = NULL;
 		ret = -EINVAL;
 		goto out;
 	}
@@ -544,12 +555,21 @@ out:
 
 static int dsp_destroy_dma_chan(struct audio_route *route)
 {
+	struct audio_dsp_device *dsp = route->priv;
+	unsigned long lock_flags;
 	struct dsp_data_manage *manage = NULL;
 	struct audio_pipe *pipe = NULL;
 	long ret = AUDIO_SUCCESS;
 
-	if(route->state != AUDIO_BUSY_STATE)
+	/* a failed enable comes here before the route is busy */
+	if(!route->manage.fragments)
 		goto out;
+
+	/* the timer uses the fragments of a busy route */
+	spin_lock_irqsave(&dsp->slock, lock_flags);
+	route->state = AUDIO_OPEN_STATE;
+	spin_unlock_irqrestore(&dsp->slock, lock_flags);
+
 	/* deinit fragments manage and dma channel */
 	manage = &route->manage;
 	pipe = route->pipe;
@@ -576,15 +596,17 @@ static long dsp_enable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_AMIC_ID]);
 	aec_route = &(dsp->routes[AUDIO_ROUTE_AEC_ID]);
-	if(ai_route == NULL || aec_route == NULL){
+	if(!ai_route->pipe || !aec_route->pipe){
 		audio_warn_print("The route of amic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
+	mutex_lock(&ai_route->mlock);
 	if(ai_route->state == AUDIO_BUSY_STATE){
 		ai_route->refcnt++;
 		aec_route->refcnt++;
+		mutex_unlock(&ai_route->mlock);
 		return AUDIO_SUCCESS;
 	}
 
@@ -612,7 +634,6 @@ static long dsp_enable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 	if(ret != AUDIO_SUCCESS){
 		goto out_cmd;
 	}
-	mutex_unlock(&ai_route->mlock);
 	spin_lock_irqsave(&dsp->slock, lock_flags);
 	ai_route->state = AUDIO_BUSY_STATE;
 	aec_route->state = AUDIO_BUSY_STATE;
@@ -656,9 +677,9 @@ static long dsp_disable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_AMIC_ID]);
 	aec_route = &(dsp->routes[AUDIO_ROUTE_AEC_ID]);
-	if(ai_route == NULL || aec_route == NULL){
+	if(!ai_route->pipe || !aec_route->pipe){
 		audio_warn_print("%d; The route of amic record hasn't been created!\n",__LINE__);
-		ret = -EPERM;
+		ret = -ENODEV;
 		goto exit;
 	}
 
@@ -729,9 +750,9 @@ static long dsp_enable_dmic_ai(struct audio_dsp_device *dsp)
 	long ret = AUDIO_SUCCESS;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_DMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("The route of dmic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -792,9 +813,9 @@ static long dsp_enable_dmic_aec(struct audio_dsp_device *dsp, unsigned long arg)
 	int dsp_amic_aec_status = 0;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_DMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("The route of dmic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 	dsp_amic_aec_status = dsp->amic_aec;
@@ -830,7 +851,7 @@ static long dsp_enable_dmic_aec(struct audio_dsp_device *dsp, unsigned long arg)
 		if(ret != AUDIO_SUCCESS){
 			audio_warn_print("%d; Failed to enable aec route!\n",__LINE__);
 			ret = -EPERM;
-			goto out_failed;
+			goto out;
 		}
 	}
 
@@ -876,8 +897,6 @@ static long dsp_enable_dmic_aec(struct audio_dsp_device *dsp, unsigned long arg)
 		copy_to_user((__user void*)arg, &ai_route->aec_sample_offset, sizeof(ai_route->aec_sample_offset));
 	mutex_unlock(&ai_route->mlock);
 	return ret;
-out_failed:
-	dsp_config_aec_route_param(dsp, AUDIO_CMD_CONFIG_PARAM, NULL);
 out:
 	mutex_unlock(&ai_route->mlock);
 	return ret;
@@ -891,9 +910,9 @@ static long dsp_enable_amic_ao(struct audio_dsp_device *dsp)
 	long ret = AUDIO_SUCCESS;
 
 	ao_route = &(dsp->routes[AUDIO_ROUTE_SPK_ID]);
-	if(ao_route == NULL){
+	if(!ao_route->pipe){
 		audio_warn_print("The route of amic speaker hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -949,9 +968,9 @@ static long dsp_disable_amic_ao(struct audio_dsp_device *dsp)
 	long ret = AUDIO_SUCCESS;
 
 	ao_route = &(dsp->routes[AUDIO_ROUTE_SPK_ID]);
-	if(ao_route == NULL){
+	if(!ao_route->pipe){
 		audio_warn_print("%d; The route of dmic record hasn't been created!\n",__LINE__);
-		ret = -EPERM;
+		ret = -ENODEV;
 		goto exit;
 	}
 
@@ -1007,9 +1026,9 @@ static long dsp_enable_amic_aec(struct audio_dsp_device *dsp, unsigned long arg)
 	long ret = AUDIO_SUCCESS;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_AMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("The route of dmic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -1038,9 +1057,9 @@ static long dsp_disable_amic_aec(struct audio_dsp_device *dsp)
 		return ret;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_AMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("The route of dmic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -1067,9 +1086,9 @@ static long dsp_disable_dmic_aec(struct audio_dsp_device *dsp)
 		return ret;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_DMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("The route of dmic record hasn't been created!\n");
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -1097,9 +1116,9 @@ static long dsp_disable_dmic_ai(struct audio_dsp_device *dsp)
 	long ret = AUDIO_SUCCESS;
 
 	ai_route = &(dsp->routes[AUDIO_ROUTE_DMIC_ID]);
-	if(ai_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("%d; The route of dmic record hasn't been created!\n",__LINE__);
-		ret = -EPERM;
+		ret = -ENODEV;
 		goto exit;
 	}
 
@@ -1168,9 +1187,9 @@ static long dsp_get_mic_stream(struct audio_dsp_device *dsp, enum auido_route_in
 
 	ai_route = &(dsp->routes[index]);
 	aec_route = &(dsp->routes[AUDIO_ROUTE_AEC_ID]);
-	if(ai_route == NULL || aec_route == NULL){
+	if(!ai_route->pipe){
 		audio_warn_print("%d;The route of amic record hasn't been created!\n", __LINE__);
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -1280,9 +1299,9 @@ static long dsp_set_spk_stream(struct audio_dsp_device *dsp, unsigned long arg)
 	long ret = AUDIO_SUCCESS;
 
 	ao_route = &(dsp->routes[AUDIO_ROUTE_SPK_ID]);
-	if(ao_route == NULL){
+	if(!ao_route->pipe){
 		audio_warn_print("%d;The route of amic record hasn't been created!\n", __LINE__);
-		ret = -EPERM;
+		ret = -ENODEV;
 		return ret;
 	}
 
@@ -1401,6 +1420,8 @@ static int dsp_open(struct inode *inode, struct file *file)
 		if (index == AUDIO_ROUTE_DMIC_ID && dmic_enable == 0)
 			continue;
 		route = &(dsp->routes[index]);
+		if(!route->pipe)
+			continue;
 		if(route && route->state == AUDIO_IDLE_STATE){
 			if(route->pipe && route->pipe->init)
 				ret = route->pipe->init(route);
@@ -1487,6 +1508,8 @@ static long dsp_route_ioctl(struct audio_dsp_device *dsp, enum auido_route_index
 	long ret = AUDIO_SUCCESS;
 
 	route = &(dsp->routes[index]);
+	if(!route->pipe)
+		return -ENODEV;
 	if(route->priv){
 		/* the route has been registered */
 		mutex_lock(&route->mlock);
@@ -1749,8 +1772,6 @@ int register_audio_pipe(struct audio_pipe *pipe, enum auido_route_index index)
 	dsp->routes[index].state = AUDIO_IDLE_STATE;
 	dsp->routes[index].refcnt = 0;
 	dsp->routes[index].wait_flag = false;
-	mutex_init(&(dsp->routes[index].mlock));
-	mutex_init(&(dsp->routes[index].stream_mlock));
 	init_completion(&(dsp->routes[index].done_completion));
 	if(index == AUDIO_ROUTE_AEC_ID)
 		dsp->routes[index].parent = &(dsp->routes[AUDIO_ROUTE_AMIC_ID]);
@@ -1799,6 +1820,7 @@ static int audio_dsp_probe(struct platform_device *pdev)
 	struct audio_dsp_device* dspdev = NULL;
 	struct platform_device **subdevs = NULL;
 	int ret = AUDIO_SUCCESS;
+	int i;
 
 	dspdev = (struct audio_dsp_device*)kzalloc(sizeof(*dspdev), GFP_KERNEL);
 	if (!dspdev) {
@@ -1810,6 +1832,10 @@ static int audio_dsp_probe(struct platform_device *pdev)
 	/* init self */
 	spin_lock_init(&dspdev->slock);
 	mutex_init(&dspdev->mlock);
+	for(i = 0; i < AUDIO_ROUTE_MAX_ID; i++){
+		mutex_init(&dspdev->routes[i].mlock);
+		mutex_init(&dspdev->routes[i].stream_mlock);
+	}
 	dspdev->miscdev.minor = MISC_DYNAMIC_MINOR;
 	dspdev->miscdev.name = "dsp";
 	dspdev->miscdev.fops = &audio_dsp_fops;
