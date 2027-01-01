@@ -83,8 +83,8 @@ static void dsp_workqueue_handle(struct work_struct *work)
 	spin_unlock_irqrestore(&dsp->slock, lock_flags);
 
 	/* sync amic and amic's aec */
-	if(amic_route && aec_route){
-		mutex_lock(&amic_route->mlock);
+	/* enable holds the lock while the codec settles: do not stall the speaker */
+	if(amic_route && aec_route && mutex_trylock(&amic_route->mlock)){
 		if(amic_route->state == AUDIO_BUSY_STATE){
 			io_late = 0;
 			dma_tracer = amic_route->manage.dma_tracer;
@@ -578,9 +578,11 @@ static long dsp_enable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 		return ret;
 	}
 
+	mutex_lock(&ai_route->mlock);
 	if(ai_route->state == AUDIO_BUSY_STATE){
 		ai_route->refcnt++;
 		aec_route->refcnt++;
+		mutex_unlock(&ai_route->mlock);
 		return AUDIO_SUCCESS;
 	}
 
@@ -608,7 +610,6 @@ static long dsp_enable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 	if(ret != AUDIO_SUCCESS){
 		goto out_cmd;
 	}
-	mutex_unlock(&ai_route->mlock);
 	spin_lock_irqsave(&dsp->slock, lock_flags);
 	ai_route->state = AUDIO_BUSY_STATE;
 	aec_route->state = AUDIO_BUSY_STATE;

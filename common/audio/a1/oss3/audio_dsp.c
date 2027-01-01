@@ -497,14 +497,15 @@ static long dsp_enable_amic_ai_and_aec(struct audio_dsp_device *dsp)
 		return ret;
 	}
 
+	mutex_lock(&ai_route->mlock);
 	if(ai_route->state == AUDIO_BUSY_STATE){
 		ai_route->refcnt++;
 		aec_route->refcnt++;
+		mutex_unlock(&ai_route->mlock);
 		return AUDIO_SUCCESS;
 	}
 
 	/* config the dma channels of  ai and aec */
-	mutex_lock(&ai_route->mlock);
 	ret = dsp_create_dma_chan(ai_route);
 	if(ret != AUDIO_SUCCESS){
 		goto out;
